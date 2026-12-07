@@ -1,0 +1,204 @@
+---
+title: 'Fake Data Is Easy. Fake Data Your Database Accepts Is Not.'
+description: 'Seed scripts break the moment they meet a foreign key, a unique index, or a CHECK constraint. I built SeedKit, a Rust CLI that reads your schema and generates rows that load on the first try. Here is how it works.'
+pubDate: 2026-12-07
+tags: ['rust', 'databases', 'testing', 'cli']
+---
+
+import Pipeline from '../../components/seedkit/Pipeline.astro';
+import InsertOrder from '../../components/seedkit/InsertOrder.astro';
+import CycleBreak from '../../components/seedkit/CycleBreak.astro';
+import FieldStreams from '../../components/seedkit/FieldStreams.astro';
+
+Every project needs seed data. A local database to click around in, a staging environment that doesn't look empty, a CI job with something to test against.
+
+So you write a script. Twenty lines of Faker, a loop, a few `INSERT`s. It works for 50 rows. Then you ask for 10,000:
+
+```text
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+DETAIL:  Key (email)=(john.smith@example.com) already exists.
+```
+
+You add a counter to the emails. Then `orders` fails because it was inserted before `users`. Then a `CHECK (quantity > 0)` rejects a zero. Then someone adds a column, and the script quietly stops matching the schema. Six months in, the seed script is a second copy of your schema, written by hand, and nobody trusts it.
+
+The thing is, **the database already knows every one of those rules.** They're written down in the schema: the foreign keys, the unique indexes, the `CHECK` constraints, the enum labels. A seed tool shouldn't need you to repeat them.
+
+So I built [SeedKit](https://seedkit.org). You point it at a database, or a `.sql` file, and it writes rows that load on the first try:
+
+```bash
+seedkit generate --db postgres://localhost/store --rows 1000 --output seed.sql
+```
+
+```sql
+-- Table: users
+INSERT INTO "public"."users" ("email", "first_name", "last_name", "city", "created_at") VALUES
+  ('peggie.goodwin@example.com', 'Peggie', 'Goodwin', 'Perry stad', '2026-11-11 16:43:52'),
+  ('nya.prohaska.1@example.com', 'Nya', 'Prohaska', 'Okuneva burgh', '2026-08-15 18:15:52');
+
+-- Table: orders
+INSERT INTO "public"."orders" ("user_id", "status", "created_at") VALUES
+  (1, 'shipped', '2026-10-17 19:23:52'),
+  (1, 'paid', '2026-11-15 04:36:52');
+```
+
+Every `user_id` points at a real user. Every `status` is one of the enum's labels. Emails carry a numeric suffix, like `nya.prohaska.1`, so a unique `email` column never sees a duplicate. Nobody told SeedKit any of that; it read the schema.
+
+Here's how it works.
+
+---
+
+## Five Stages, Every Time
+
+Every `generate` runs the same pipeline:
+
+<Pipeline />
+
+1. **Read the schema** from the database catalog: tables, column types, keys, unique indexes, `CHECK` constraints, enums, generated columns. Or parse it from `CREATE TABLE` statements.
+2. **Order the tables** so parents are filled before the rows that reference them.
+3. **Classify each column**: is `zip` a postal code? Is `name` a person or a product?
+4. **Generate rows** that respect every constraint.
+5. **Write the output** as SQL, PostgreSQL `COPY`, JSON, CSV, or straight into the database, and record a lock file so the run can be repeated exactly.
+
+The interesting problems live in stages 2 and 4.
+
+---
+
+## Getting the Order Right
+
+Foreign keys form a graph. `order_items` references `orders` and `products`, and `orders` references `users`. Insert `orders` first and the very first row fails, because user 1 doesn't exist yet.
+
+<InsertOrder />
+
+SeedKit builds this graph with [petgraph](https://github.com/petgraph/petgraph) and sorts it topologically. That handles most schemas.
+
+### Then You Hit a Cycle
+
+Real schemas loop. An employee belongs to a department, and a department has a head, who is an employee:
+
+```sql
+CREATE TABLE employees (
+  id            SERIAL PRIMARY KEY,
+  department_id INTEGER REFERENCES departments(id),
+  manager_id    INTEGER REFERENCES employees(id)
+);
+
+CREATE TABLE departments (
+  id      SERIAL PRIMARY KEY,
+  head_id INTEGER REFERENCES employees(id)
+);
+```
+
+There is no order that works. Whichever table goes first references a row that doesn't exist yet.
+
+SeedKit finds cycles with Tarjan's strongly connected components algorithm and breaks each one at a single foreign key. It prefers, in order, a column you named in `break_cycle_at`, then a **nullable** foreign key, then a deferrable one. The broken column is inserted as `NULL`, and once both rows exist, an `UPDATE` fills it in:
+
+<CycleBreak />
+
+This is the actual output for that schema:
+
+```sql
+-- Table: employees
+INSERT INTO "public"."employees" ("name", "email", "department_id", "manager_id") VALUES ...
+
+-- Table: departments
+INSERT INTO "public"."departments" ("name", "head_id", "budget") VALUES ...
+
+-- Deferred foreign key updates (cycle resolution)
+UPDATE "public"."employees" SET "department_id" = 2 WHERE "id" = 1;
+UPDATE "public"."employees" SET "manager_id" = 2 WHERE "id" = 1;
+```
+
+If every foreign key in a cycle is `NOT NULL` and not deferrable, no insert order can work. SeedKit says so before writing anything, and names the tables.
+
+---
+
+## Values That Pass, and Look Real
+
+Ordering gets the keys right. The rest of each row still has to survive the constraints, and ideally look like data a human would recognize.
+
+**Classification.** SeedKit maps column names to one of 85 kinds of data: `email`, `phone`, `zip`, `price`, `created_at`, and so on. Names are normalized first, so `firstName` and `first_name` match the same rule. Some depend on the table: `name` in `users` is a person's full name, in `companies` it's a company name, and in `products` it's a product title. For columns the rules can't place, `--ai` asks Claude, GPT, or Gemini, and saves the answers in the lock file so replays don't call the API.
+
+**Constraints.** Unique columns and multi-column unique indexes are tracked as rows are generated, so values never repeat. `CHECK` constraints are parsed: `IN (...)` lists, comparisons like `price > 0`, `BETWEEN`, `length(col) > 0`, even `start_date < end_date`. Enums pick from their labels, and text is cut to the column's length.
+
+**Correlations.** Some columns have to agree with each other. A person's email is built from their name. City, state, and ZIP code describe one real place. `created_at` comes before `updated_at`, which comes before `deleted_at`. SeedKit generates these as groups instead of one column at a time.
+
+### The Bug That Made It Into a Release
+
+That last group is where I shipped a bug. Until 2.1.1, the timestamp group made `deleted_at` `NULL` in nine rows out of ten, without checking the column. Fine for a soft-delete column, a disaster for one declared `NOT NULL`: the insert failed. And for nullable columns, it stacked on top of the column's own 80% null rate, so `deleted_at` came out empty 98% of the time, and setting `null_rate = 0` couldn't fix it.
+
+The fix was to give `NULL` exactly one owner. The group always produces a timestamp after `updated_at`, and only the column's null rate, which knows about `NOT NULL`, decides whether to blank it. The regression test inserts 500 rows and checks the null count lands between 350 and 450. Seed data tools need tests about the *shape* of the data, not just its type.
+
+---
+
+## Same Seed, Same Rows
+
+Seed data is most useful when it's boring: the same every time. Tests reference "the first user." Screenshots in a bug report should match what a teammate sees.
+
+Every run writes `seedkit.lock`, which pins the seed, the settings, a snapshot of the schema, and even the reference time used for timestamps. Anyone can reproduce the dataset:
+
+```bash
+seedkit generate --from-lock --output seed.sql
+```
+
+The subtle part is what happens when the schema *changes*. If every value came from one random sequence, adding a column would shift every value after it, and every fixture your tests depend on would change. So each table, row, and column draws from its own stream, derived from the seed:
+
+<FieldStreams />
+
+Add a `phone` column and only the phone values are new. Existing emails, names, and cities stay exactly as they were.
+
+The lock also makes a nice CI check. `seedkit check` compares the current schema with the snapshot and exits with `1` when they've drifted:
+
+```text
+Schema drift detected:
+  + column: users.phone
+  ~ order_items.quantity: type_changed (integer → smallint)
+```
+
+---
+
+## No Database? Use the Schema File
+
+CI often doesn't have a database running, and sometimes all you have is migrations. SeedKit can parse `CREATE TABLE` statements, or a whole `pg_dump --schema-only` file, with [sqlparser](https://github.com/apache/datafusion-sqlparser-rs):
+
+```bash
+seedkit generate --schema-file schema.sql --dialect postgres --output seed.sql
+```
+
+The parsed schema matches what live introspection reads from a database built from the same file: types, keys, uniqueness, enum labels, and `CHECK` constraints. The integration tests check that against real PostgreSQL, MySQL, and SQLite.
+
+---
+
+## Shipping One Rust Binary to Three Ecosystems
+
+SeedKit is written in Rust, which made it fast and gave it a single static binary. The catch is that the people who need seed data are writing Python, TypeScript, Go, Ruby, and Rust, and they all have a package manager they'd rather use. So it ships three ways:
+
+- **PyPI**: [maturin](https://github.com/PyO3/maturin) builds a wheel per platform with the binary inside. `pip install seedkit` needs no Rust toolchain.
+- **npm**: one small wrapper package plus one package per platform, each declaring its `os` and `cpu`. npm installs only the one that matches your machine.
+- **crates.io**: `cargo install seedkit`, published from CI with Trusted Publishing, so no long-lived token sits in the repository.
+
+One tag builds all five platforms and publishes everywhere. Getting there taught me more about package registries than I expected, but that's a post of its own.
+
+---
+
+## Try It
+
+```bash
+pip install seedkit            # or: npm install -g @seed-kit/cli, cargo install seedkit
+```
+
+```bash
+# How SeedKit reads your schema
+seedkit introspect --db postgres://localhost/myapp
+
+# A few generated rows per table, without writing anything
+seedkit preview --db postgres://localhost/myapp
+
+# The real thing
+seedkit generate --db postgres://localhost/myapp --rows 1000 --output seed.sql
+```
+
+When a guess isn't what you want, `seedkit.toml` lets you set any column's generator: value lists with weights, patterns like `INV-{row:06}`, numeric ranges, and null rates. The [documentation](https://seedkit.org) covers that, plus locales, named scenarios, sampling distributions from production, and resetting a dev database in one command.
+
+---
+
+*SeedKit is open source and MIT licensed, with PostgreSQL and MySQL integration suites running in CI. The docs are at [seedkit.org](https://seedkit.org) and the code is [on GitHub](https://github.com/kclaka/seedkit). If it saves you time, [sponsoring it](https://github.com/sponsors/kclaka) helps keep it going.*

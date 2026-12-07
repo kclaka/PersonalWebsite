@@ -1,0 +1,30 @@
+---
+// A foreign key cycle, and how SeedKit breaks it at the nullable column.
+import RoughFigure from './RoughFigure.astro';
+import { Sketch } from '../../lib/rough';
+
+const s = new Sketch(47);
+s.rect(40, 40, 200, 64, { fill: true });
+s.rect(400, 40, 200, 64, { fill: true });
+s.arrow(240, 62, 396, 62, { tone: 'accent', dashed: true });
+s.arrow(400, 88, 244, 88);
+s.line(28, 146, 612, 146);
+---
+
+<RoughFigure
+	viewBox="0 0 640 286"
+	strokes={s.strokes}
+	label="employees references departments through department_id, and departments references employees through head_id. SeedKit inserts employees with department_id NULL, then departments, then updates department_id."
+	caption="The cycle is broken at the nullable foreign key: insert it as NULL, fill it in once both rows exist."
+>
+	<text x="64" y="79" font-size="17" class="mono">employees</text>
+	<text x="424" y="79" font-size="17" class="mono">departments</text>
+	<text x="262" y="52" font-size="13" class="mono accent">department_id</text>
+	<text x="294" y="110" font-size="13" class="mono muted">head_id</text>
+
+	<g font-size="14" class="mono">
+		<text x="40" y="184"><tspan class="muted">1 </tspan> INSERT employees with department_id = <tspan class="accent">NULL</tspan></text>
+		<text x="40" y="220"><tspan class="muted">2 </tspan> INSERT departments with head_id = 1</text>
+		<text x="40" y="256"><tspan class="muted">3 </tspan> <tspan class="accent">UPDATE employees SET department_id = 2</tspan></text>
+	</g>
+</RoughFigure>
