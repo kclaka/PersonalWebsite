@@ -122,12 +122,6 @@ Ordering gets the keys right. The rest of each row still has to survive the cons
 
 **Correlations.** Some columns have to agree with each other. A person's email is built from their name. City, state, and ZIP code describe one real place. `created_at` comes before `updated_at`, which comes before `deleted_at`. SeedKit generates these as groups instead of one column at a time.
 
-### The Bug That Made It Into a Release
-
-That last group is where I shipped a bug. Until 2.1.1, the timestamp group made `deleted_at` `NULL` in nine rows out of ten, without checking the column. Fine for a soft-delete column, a disaster for one declared `NOT NULL`: the insert failed. And for nullable columns, it stacked on top of the column's own 80% null rate, so `deleted_at` came out empty 98% of the time, and setting `null_rate = 0` couldn't fix it.
-
-The fix was to give `NULL` exactly one owner. The group always produces a timestamp after `updated_at`, and only the column's null rate, which knows about `NOT NULL`, decides whether to blank it. The regression test inserts 500 rows and checks the null count lands between 350 and 450. Seed data tools need tests about the *shape* of the data, not just its type.
-
 ---
 
 ## Same Seed, Same Rows
