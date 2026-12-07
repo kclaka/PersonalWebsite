@@ -21,11 +21,24 @@ s.arrow(414, 70, 446, 70);
 s.arrow(540, 120, 540, 208);
 s.arrow(446, 260, 414, 260);
 s.arrow(226, 260, 194, 260, { tone: 'accent', dashed: true });
+
+// Narrow: the same six boxes in one column.
+const NX = 30;
+const NW = 300;
+const NH = 58;
+const ny = (i: number) => 8 + i * (NH + 26);
+const n = new Sketch(12);
+stages.forEach((_, i) => n.rect(NX, ny(i), NW, NH));
+n.rect(NX, ny(5), NW, NH, { tone: 'accent', dashed: true });
+for (let i = 0; i < 5; i++) {
+	n.arrow(180, ny(i) + NH + 3, 180, ny(i + 1) - 3, i === 4 ? { tone: 'accent', dashed: true } : {});
+}
 ---
 
 <RoughFigure
 	viewBox="0 0 640 316"
 	strokes={s.strokes}
+	narrow={{ viewBox: `0 0 360 ${ny(5) + NH + 8}`, strokes: n.strokes }}
 	label="SeedKit's pipeline: read the schema, order the tables, classify columns, generate rows, and write the output, then record a lock file."
 	caption="Every run goes through the same five stages, then records what it did in seedkit.lock."
 >
@@ -40,4 +53,18 @@ s.arrow(226, 260, 194, 260, { tone: 'accent', dashed: true });
 	}
 	<text x="24" y="264" font-size="17" font-weight="600" class="mono accent">seedkit.lock</text>
 	<text x="24" y="287" font-size="13" class="muted">same seed, same rows</text>
+
+	<Fragment slot="narrow">
+		{
+			stages.map((st, i) => (
+				<>
+					<text x={NX + 14} y={ny(i) + 34} font-size="13" class="muted">{st.n}</text>
+					<text x={NX + 36} y={ny(i) + 26} font-size="16" font-weight="600">{st.title}</text>
+					<text x={NX + 36} y={ny(i) + 45} font-size="12" class="muted">{st.sub}</text>
+				</>
+			))
+		}
+		<text x={NX + 14} y={ny(5) + 26} font-size="16" font-weight="600" class="mono accent">seedkit.lock</text>
+		<text x={NX + 14} y={ny(5) + 45} font-size="12" class="muted">same seed, same rows</text>
+	</Fragment>
 </RoughFigure>

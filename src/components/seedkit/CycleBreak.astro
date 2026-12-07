@@ -9,11 +9,20 @@ s.rect(400, 40, 200, 64, { fill: true });
 s.arrow(240, 62, 396, 62, { tone: 'accent', dashed: true });
 s.arrow(400, 88, 244, 88);
 s.line(28, 146, 612, 146);
+
+// Narrow: the two tables stacked, the steps below.
+const n = new Sketch(48);
+n.rect(40, 16, 280, 52, { fill: true });
+n.rect(40, 146, 280, 52, { fill: true });
+n.arrow(130, 72, 130, 142, { tone: 'accent', dashed: true });
+n.arrow(230, 142, 230, 72);
+n.line(16, 226, 344, 226);
 ---
 
 <RoughFigure
 	viewBox="0 0 640 286"
 	strokes={s.strokes}
+	narrow={{ viewBox: '0 0 360 334', strokes: n.strokes }}
 	label="employees references departments through department_id, and departments references employees through head_id. SeedKit inserts employees with department_id NULL, then departments, then updates department_id."
 	caption="The cycle is broken at the nullable foreign key: insert it as NULL, fill it in once both rows exist."
 >
@@ -27,4 +36,17 @@ s.line(28, 146, 612, 146);
 		<text x="40" y="220"><tspan class="muted">2 </tspan> INSERT departments with head_id = 1</text>
 		<text x="40" y="256"><tspan class="muted">3 </tspan> <tspan class="accent">UPDATE employees SET department_id = 2</tspan></text>
 	</g>
+
+	<Fragment slot="narrow">
+		<text x="60" y="48" font-size="16" class="mono">employees</text>
+		<text x="60" y="178" font-size="16" class="mono">departments</text>
+		<text x="122" y="111" font-size="12" text-anchor="end" class="mono accent">department_id</text>
+		<text x="238" y="111" font-size="12" class="mono muted">head_id</text>
+
+		<g font-size="12" class="mono">
+			<text x="16" y="258"><tspan class="muted">1 </tspan> INSERT employees with department_id = <tspan class="accent">NULL</tspan></text>
+			<text x="16" y="288"><tspan class="muted">2 </tspan> INSERT departments with head_id = 1</text>
+			<text x="16" y="318"><tspan class="muted">3 </tspan> <tspan class="accent">UPDATE employees SET department_id = 2</tspan></text>
+		</g>
+	</Fragment>
 </RoughFigure>
