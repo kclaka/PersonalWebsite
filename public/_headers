@@ -7,12 +7,15 @@
 # - 'unsafe-inline' for styles covers Shiki's inline colors and giscus.
 # - giscus.app serves the comments script and iframe.
 # - cachemon.github.io hosts the SIEVE diagram in the Colander post.
+# - Cloudflare Web Analytics injects its beacon at the edge on the production
+#   domain only: static.cloudflareinsights.com (script) reports to
+#   cloudflareinsights.com (connect).
 
 /*
   Strict-Transport-Security: max-age=31536000
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://giscus.app; style-src 'self' 'unsafe-inline' https://giscus.app; img-src 'self' data: https://cachemon.github.io; frame-src https://giscus.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://giscus.app https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://giscus.app; img-src 'self' data: https://cachemon.github.io; frame-src https://giscus.app; connect-src 'self' https://cloudflareinsights.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 
 # Fingerprinted build assets never change at a given URL.
 /_astro/*
