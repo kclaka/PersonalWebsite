@@ -1,48 +1,60 @@
-# Astro Starter Kit: Basics
+# kennyigbechi.com
 
-```sh
-npm create astro@latest -- --template basics
-```
+Source for [kennyigbechi.com](https://kennyigbechi.com): a homepage and a blog, built with [Astro](https://astro.build) and [Tailwind CSS](https://tailwindcss.com), deployed on Cloudflare Pages. The output is fully static.
 
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/withastro/astro/tree/latest/examples/basics)
-[![Open with CodeSandbox](https://assets.codesandbox.io/github/button-edit-lime.svg)](https://codesandbox.io/p/sandbox/github/withastro/astro/tree/latest/examples/basics)
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/withastro/astro?devcontainer_path=.devcontainer/basics/devcontainer.json)
+## Commands
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+Requires Node 24 (see `.node-version`).
 
-![just-the-basics](https://github.com/withastro/astro/assets/2244813/a0a5533c-a856-4198-8470-2d67b1d7c554)
+| Command           | What it does                                          |
+| :---------------- | :---------------------------------------------------- |
+| `npm install`     | Install dependencies                                  |
+| `npm run dev`     | Dev server at `localhost:4321` (shows drafts)         |
+| `npm run check`   | Type-check `.astro` and `.ts` files                   |
+| `npm run build`   | Type-check, then build to `dist/`                     |
+| `npm run preview` | Serve `dist/` locally                                 |
 
-## 🚀 Project Structure
-
-Inside of your Astro project, you'll see the following folders and files:
+## Layout
 
 ```text
-/
-├── public/
-│   └── favicon.svg
-├── src/
-│   ├── layouts/
-│   │   └── Layout.astro
-│   └── pages/
-│       └── index.astro
-└── package.json
+src/
+  content.config.ts      blog collection schema
+  content/blog/          posts (.md or .mdx); the file name is the URL slug
+  assets/                images that Astro optimizes (charts, hero images)
+  components/            Navigation, ThemeToggle, Comments (giscus), Chart
+  components/seedkit/    hand-drawn diagrams for the SeedKit post
+  layouts/               Layout (head, SEO, theme) and BlogPost
+  lib/posts.ts           getPosts(), post URLs, date formatting
+  lib/rough.ts           rough.js wrapper for build-time SVG diagrams
+  pages/                 /, /blog/, /blog/[slug]/, /rss.xml, 404
+public/
+  _headers               security and cache headers for Cloudflare Pages
+  social-image.png       default link preview (1200x630)
 ```
 
-To learn more about the folder structure of an Astro project, refer to [our guide on project structure](https://docs.astro.build/en/basics/project-structure/).
+## Writing a post
 
-## 🧞 Commands
+Add `src/content/blog/<slug>.mdx`:
 
-All commands are run from the root of the project, from a terminal:
+```yaml
+---
+title: 'Post title'
+description: 'One or two sentences, used for search results, link previews, and RSS.'
+pubDate: 2026-12-07
+updatedDate: 2026-12-20   # optional; set it when you correct or revise a post
+heroImage: ./hero.png     # optional, relative to the post; also used as the link preview
+heroImageAlt: 'What the image shows'
+tags: ['rust', 'databases']
+draft: true               # optional; drafts appear in `npm run dev` only
+---
+```
 
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
+- Put images in `src/assets/` and import them, so Astro serves resized WebP with dimensions. For charts, use `<Chart src={image} alt="..." />`, which also links to the full-size original. Write alt text that says what the image shows.
+- Hand-drawn diagrams use `src/lib/rough.ts` and `RoughFigure.astro`; see `src/components/seedkit/` for examples. Give each diagram a `narrow` layout about 360 units wide so its labels stay readable on phones.
+- Links between pages end with a slash (`/blog/`, `/blog/<slug>/`), matching how Cloudflare Pages serves them.
 
-## 👀 Want to learn more?
+## Deployment
 
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+Cloudflare Pages builds `main` with `npm run build` and serves `dist/`. Pages serves `404.html` for unknown paths and applies `public/_headers`. If the site starts loading a new third-party script, image host, or iframe, add it to the Content-Security-Policy there.
+
+Comments are [giscus](https://giscus.app), stored as GitHub Discussions on this repository.
