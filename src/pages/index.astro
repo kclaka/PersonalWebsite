@@ -1,14 +1,9 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Navigation from '../components/Navigation.astro';
-import { getCollection } from 'astro:content';
-import { format } from 'date-fns';
+import { formatShort, getPosts, postPath } from '../lib/posts';
 
-const posts = await getCollection('blog', ({ data }) => {
-	return import.meta.env.DEV || !data.draft;
-});
-
-posts.sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+const posts = await getPosts();
 ---
 
 <Layout title="Kenny Igbechi">
@@ -27,9 +22,9 @@ posts.sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 				{posts.map(post => (
 					<li class="flex flex-col sm:flex-row sm:items-baseline sm:space-x-4">
 						<time datetime={post.data.pubDate.toISOString()} class="text-sm text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
-							{format(post.data.pubDate, 'MMM d, yyyy')}
+							{formatShort(post.data.pubDate)}
 						</time>
-						<a href={`/blog/${post.slug}`} class="text-zinc-900 dark:text-zinc-100 underline decoration-zinc-300 dark:decoration-zinc-700 underline-offset-2 hover:decoration-zinc-500 dark:hover:decoration-zinc-400">
+						<a href={postPath(post)} class="text-zinc-900 dark:text-zinc-100 underline decoration-zinc-300 dark:decoration-zinc-700 underline-offset-2 hover:decoration-zinc-500 dark:hover:decoration-zinc-400">
 							{post.data.title}
 						</a>
 					</li>
@@ -42,19 +37,19 @@ posts.sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 			<ul class="mt-4 space-y-3">
 				<li>
 					<a href="https://github.com/kclaka/colander" class="text-zinc-900 dark:text-zinc-100 underline decoration-zinc-300 dark:decoration-zinc-700 underline-offset-2 hover:decoration-zinc-500 dark:hover:decoration-zinc-400">Colander</a>
-					<span class="text-zinc-500 dark:text-zinc-400"> — A caching reverse proxy in Rust using the SIEVE eviction algorithm</span>
+					<span class="text-zinc-500 dark:text-zinc-400">: a caching reverse proxy in Rust using the SIEVE eviction algorithm</span>
 				</li>
 				<li>
 					<a href="https://github.com/kclaka/gist-select" class="text-zinc-900 dark:text-zinc-100 underline decoration-zinc-300 dark:decoration-zinc-700 underline-offset-2 hover:decoration-zinc-500 dark:hover:decoration-zinc-400">gist-select</a>
-					<span class="text-zinc-500 dark:text-zinc-400"> — A Python package for selecting high-quality, diverse subsets using submodular optimization</span>
+					<span class="text-zinc-500 dark:text-zinc-400">: a Python package for selecting high-quality, diverse subsets using submodular optimization</span>
 				</li>
 				<li>
 					<a href="https://github.com/kclaka/cacheguardian" class="text-zinc-900 dark:text-zinc-100 underline decoration-zinc-300 dark:decoration-zinc-700 underline-offset-2 hover:decoration-zinc-500 dark:hover:decoration-zinc-400">CacheGuardian</a>
-					<span class="text-zinc-500 dark:text-zinc-400"> — A drop-in Python middleware that optimizes LLM API requests for prompt caching across Anthropic, OpenAI, and Gemini</span>
+					<span class="text-zinc-500 dark:text-zinc-400">: a drop-in Python middleware that optimizes LLM API requests for prompt caching across Anthropic, OpenAI, and Gemini</span>
 				</li>
 				<li>
 					<a href="https://seedkit.org" class="text-zinc-900 dark:text-zinc-100 underline decoration-zinc-300 dark:decoration-zinc-700 underline-offset-2 hover:decoration-zinc-500 dark:hover:decoration-zinc-400">SeedKit</a>
-					<span class="text-zinc-500 dark:text-zinc-400"> — A Rust CLI that generates realistic, constraint-safe seed data for PostgreSQL, MySQL, and SQLite</span>
+					<span class="text-zinc-500 dark:text-zinc-400">: a Rust CLI that generates realistic, constraint-safe seed data for PostgreSQL, MySQL, and SQLite</span>
 				</li>
 			</ul>
 		</section>

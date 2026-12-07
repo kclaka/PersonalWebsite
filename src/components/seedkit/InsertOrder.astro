@@ -17,11 +17,26 @@ for (const t of tables) s.rect(t.x, t.y, t.w, H, { fill: true });
 s.arrow(245, 58, 186, 58);
 s.arrow(436, 114, 398, 82);
 s.arrow(436, 140, 186, 188);
+
+// Narrow: parents on top, children below them.
+const NH = 50;
+const narrowTables = [
+	{ name: 'users', x: 20, y: 16, w: 140, order: 1 },
+	{ name: 'products', x: 200, y: 16, w: 140, order: 2 },
+	{ name: 'orders', x: 20, y: 126, w: 140, order: 3 },
+	{ name: 'order_items', x: 150, y: 236, w: 190, order: 4 },
+];
+const n = new Sketch(30);
+for (const t of narrowTables) n.rect(t.x, t.y, t.w, NH, { fill: true });
+n.arrow(90, 122, 90, 70);
+n.arrow(178, 232, 128, 180);
+n.arrow(300, 232, 276, 70);
 ---
 
 <RoughFigure
 	viewBox="0 0 640 240"
 	strokes={s.strokes}
+	narrow={{ viewBox: '0 0 360 300', strokes: n.strokes }}
 	label="orders references users, and order_items references orders and products. SeedKit inserts users, then products, then orders, then order_items."
 	caption="Arrows point from a table to the table it references. Parents go first, in the numbered order."
 >
@@ -36,4 +51,18 @@ s.arrow(436, 140, 186, 188);
 	<text x="190" y="48" font-size="12" class="mono muted">user_id</text>
 	<text x="342" y="114" font-size="12" class="mono muted">order_id</text>
 	<text x="300" y="196" font-size="12" class="mono muted">product_id</text>
+
+	<Fragment slot="narrow">
+		{
+			narrowTables.map((t) => (
+				<>
+					<text x={t.x + 14} y={t.y + 31} font-size="15" class="mono">{t.name}</text>
+					<text x={t.x + t.w - 22} y={t.y + 32} font-size="16" font-weight="700" class="accent">{t.order}</text>
+				</>
+			))
+		}
+		<text x="98" y="100" font-size="12" class="mono muted">user_id</text>
+		<text x="170" y="210" font-size="12" class="mono muted">order_id</text>
+		<text x="280" y="152" font-size="12" text-anchor="end" class="mono muted">product_id</text>
+	</Fragment>
 </RoughFigure>

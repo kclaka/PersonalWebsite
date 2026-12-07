@@ -140,7 +140,7 @@ CELF exploits submodularity's diminishing returns property. It maintains a prior
 
 The subtle part was making CELF work with the distance elimination. When a point is eliminated (too close to a selected point), it might still be in the priority queue. I use lazy deletion: eliminated entries are simply skipped when they're popped. The correctness argument still holds because submodularity guarantees stale gains are upper bounds.
 
-**Multi-start diameter estimation.** GIST needs the dataset diameter (maximum pairwise distance) to construct its threshold set. Computing this exactly is O(n²), which is infeasible at 2 million points. I use a multi-start double-scan heuristic: pick a random point, find the farthest point from it, then find the farthest from that. Repeat from 5 random starts and take the maximum. It's 10 distance computations over the full dataset (~0.4 seconds) and practically guarantees a tight estimate.
+**Multi-start diameter estimation.** GIST needs the dataset diameter (maximum pairwise distance) to construct its threshold set. Computing this exactly is O(n²), which is infeasible at 2 million points. I use a multi-start double-scan heuristic: pick a random point, find the farthest point from it, then find the farthest from that. Repeat from 5 random starts and take the maximum. It's 10 distance computations over the full dataset (~0.4 seconds). A single double scan is only guaranteed to find at least half the true diameter, but with five starts it tends to land close to the real value.
 
 ### The API
 

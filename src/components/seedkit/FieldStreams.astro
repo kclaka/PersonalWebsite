@@ -11,14 +11,17 @@ const ROWS = 4;
 const TOP = 62;
 const columns = ['email', 'name', 'city'];
 
+// Shared by both layouts, so a cell looks the same in each.
+const cellOptions = (r: number, c: number, accent: boolean) => ({
+	fill: true,
+	tone: accent ? ('accent' as const) : ('line' as const),
+	seed: accent ? 2000 + r : 1000 + r * 10 + c,
+	hachureAngle: ((r * 7 + c * 13) % 6) * 30 - 75,
+});
+
 const s = new Sketch(83);
 const cell = (x: number, r: number, c: number, accent = false) =>
-	s.rect(x + c * CW, TOP + r * CH, CW, CH, {
-		fill: true,
-		tone: accent ? 'accent' : 'line',
-		seed: accent ? 2000 + r : 1000 + r * 10 + c,
-		hachureAngle: ((r * 7 + c * 13) % 6) * 30 - 75,
-	});
+	s.rect(x + c * CW, TOP + r * CH, CW, CH, cellOptions(r, c, accent));
 
 for (let r = 0; r < ROWS; r++) {
 	for (let c = 0; c < columns.length; c++) {
@@ -28,22 +31,58 @@ for (let r = 0; r < ROWS; r++) {
 	cell(372, r, 3, true);
 }
 s.arrow(200, 130, 358, 130);
+
+// Narrow: "before" above "after", columns lined up.
+const NX = 72;
+const NCH = 30;
+const TOP1 = 54;
+const TOP2 = 282;
+const n = new Sketch(84);
+const ncell = (top: number, r: number, c: number, accent = false) =>
+	n.rect(NX + c * CW, top + r * NCH, CW, NCH, cellOptions(r, c, accent));
+
+for (let r = 0; r < ROWS; r++) {
+	for (let c = 0; c < columns.length; c++) {
+		ncell(TOP1, r, c);
+		ncell(TOP2, r, c);
+	}
+	ncell(TOP2, r, 3, true);
+}
+n.arrow(153, TOP1 + ROWS * NCH + 10, 153, TOP2 - 52);
 ---
 
 <RoughFigure
 	viewBox="0 0 640 230"
 	strokes={s.strokes}
+	narrow={{ viewBox: `0 0 360 ${TOP2 + ROWS * NCH + 12}`, strokes: n.strokes }}
 	label="A table with email, name, and city columns before and after adding a phone column. The existing cells are unchanged; only the phone cells are new."
 	caption="Every table, row, and column draws from its own stream, derived from the seed. Adding phone leaves the other values exactly as they were."
 >
 	<text x="20" y="26" font-size="14" class="muted">before</text>
 	<text x="372" y="26" font-size="14" class="muted">after</text>
-	{columns.map((name, c) => (
-		<>
-			<text x={20 + c * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono">{name}</text>
-			<text x={372 + c * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono">{name}</text>
-		</>
-	))}
+	{
+		columns.map((name, c) => (
+			<>
+				<text x={20 + c * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono">{name}</text>
+				<text x={372 + c * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono">{name}</text>
+			</>
+		))
+	}
 	<text x={372 + 3 * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono accent">phone</text>
 	<text x="279" y="118" font-size="14" text-anchor="middle" class="muted">add a column</text>
+
+	<Fragment slot="narrow">
+		<text x={NX} y="24" font-size="14" class="muted">before</text>
+		<text x={NX} y={TOP2 - 30} font-size="14" class="muted">after</text>
+		{
+			columns.map((name, c) => (
+				<>
+					<text x={NX + c * CW + CW / 2} y={TOP1 - 10} font-size="12" text-anchor="middle" class="mono">{name}</text>
+					<text x={NX + c * CW + CW / 2} y={TOP2 - 10} font-size="12" text-anchor="middle" class="mono">{name}</text>
+				</>
+			))
+		}
+		<text x={NX + 3 * CW + CW / 2} y={TOP2 - 10} font-size="12" text-anchor="middle" class="mono accent">phone</text>
+		<text x="166" y={TOP1 + ROWS * NCH + 38} font-size="13" class="muted">add a column</text>
+	</Fragment>
 </RoughFigure>

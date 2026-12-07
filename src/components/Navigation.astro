@@ -1,13 +1,20 @@
 ---
 import ThemeToggle from './ThemeToggle.astro';
+
+const path = Astro.url.pathname;
+const onBlog = path.startsWith('/blog/');
 ---
 
 <nav class="max-w-2xl mx-auto px-4 sm:px-6 py-6">
-  <div class="flex items-center justify-between">
-    <div class="flex items-center space-x-6">
-      <a href="/" class="text-sm font-medium text-zinc-900 dark:text-zinc-100">Kenny Igbechi</a>
-      <a href="/blog" class="text-sm text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100">blog</a>
-    </div>
-    <ThemeToggle />
-  </div>
+	<div class="flex items-center justify-between">
+		<div class="flex items-center space-x-6">
+			<a href="/" class="text-sm font-medium text-zinc-900 dark:text-zinc-100" aria-current={path === '/' ? 'page' : undefined}>Kenny Igbechi</a>
+			<a
+				href="/blog/"
+				class="text-sm text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+				aria-current={path === '/blog/' ? 'page' : onBlog ? 'true' : undefined}>blog</a
+			>
+		</div>
+		<ThemeToggle />
+	</div>
 </nav>

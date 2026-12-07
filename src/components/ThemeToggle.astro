@@ -1,21 +1,35 @@
-<button id="theme-toggle" class="text-sm text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100" aria-label="Toggle theme">
+<!-- Hidden until the script runs: without JavaScript the button can't do anything. -->
+<button
+	id="theme-toggle"
+	type="button"
+	hidden
+	class="cursor-pointer text-sm text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+>
 	<span id="theme-label"></span>
 </button>
 
 <script is:inline>
-	(function() {
-		const btn = document.getElementById('theme-toggle');
-		const label = document.getElementById('theme-label');
+	(function () {
+		var root = document.documentElement;
+		var btn = document.getElementById('theme-toggle');
+		var label = document.getElementById('theme-label');
 		function update() {
-			const isDark = document.documentElement.classList.contains('dark');
-			label.textContent = isDark ? 'light' : 'dark';
+			var next = root.classList.contains('dark') ? 'light' : 'dark';
+			label.textContent = next;
+			btn.setAttribute('aria-label', 'Switch to ' + next + ' theme');
 		}
 		update();
-		btn.addEventListener('click', () => {
-			const isDark = document.documentElement.classList.contains('dark');
-			document.documentElement.classList.toggle('dark');
-			localStorage.setItem('theme', isDark ? 'light' : 'dark');
+		btn.hidden = false;
+		btn.addEventListener('click', function () {
+			var theme = root.classList.toggle('dark') ? 'dark' : 'light';
+			try {
+				localStorage.setItem('theme', theme);
+			} catch (e) {
+				// Storage blocked: the choice lasts until the page is closed.
+			}
 			update();
+			// Lets other widgets follow along (the comments iframe listens for this).
+			window.dispatchEvent(new CustomEvent('themechange', { detail: { theme: theme } }));
 		});
 	})();
 </script>

@@ -64,7 +64,9 @@ export class Sketch {
 		for (const path of this.gen.toPaths(drawable)) {
 			const cls = CLASS[path.stroke] ?? 'rk-line';
 			this.strokes.push({
-				d: path.d,
+				// rough.js emits ~15 significant digits; a tenth of a unit is
+				// invisible at these sizes and cuts the markup by about 70%.
+				d: path.d.replace(/-?\d+\.\d+/g, (n) => String(Math.round(Number(n) * 10) / 10)),
 				cls: dashed && !cls.endsWith('fill') ? `${cls} rk-dash` : cls,
 				width: path.strokeWidth,
 			});

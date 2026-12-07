@@ -1,9 +1,18 @@
 ---
 title: "If You're Building an LLM Agent, You're Probably Overpaying by 50%"
-description: 'I ran 6 experiments with real API calls to benchmark prompt caching. Without optimization, most developers get 0% cache hits without realizing it. CacheGuardian fixes this with one line of code.'
+description: 'I ran 6 experiments, most with real API calls, to benchmark prompt caching. Without optimization, most developers get 0% cache hits without realizing it. CacheGuardian fixes this with one line of code.'
 pubDate: 2026-02-22
+updatedDate: 2026-12-07
 tags: ['python', 'llm', 'caching', 'ai']
 ---
+
+import Chart from '../../components/Chart.astro';
+import exp1Chart from '../../assets/blog/cacheguardian/exp1_tool_ordering_sonnet.png';
+import exp2Chart from '../../assets/blog/cacheguardian/exp2_timestamp_trap_sonnet.png';
+import exp4Chart from '../../assets/blog/cacheguardian/exp4_hero_chart_sonnet.png';
+import exp6Chart from '../../assets/blog/cacheguardian/exp6_model_recommendation_sonnet.png';
+
+*Updated December 7, 2026: the Experiment 1 and Experiment 4 tables now match the charts and the [benchmark notebook](https://github.com/kclaka/cacheguardian/blob/main/benchmarks/cacheguardian_benchmarks.ipynb), and the post now says what the raw-SDK baseline does and doesn't measure.*
 
 Every major LLM provider now offers prompt caching. Anthropic, OpenAI, and Google all let you pay a fraction of the cost when the beginning of your prompt matches a previous request. For multi-turn agent conversations, this should mean massive savings.
 
@@ -11,7 +20,7 @@ But here's the thing: **most developers get 0% cache hits without realizing it.*
 
 I built [CacheGuardian](https://github.com/kclaka/cacheguardian) to fix this. It's a zero-config middleware that wraps any LLM SDK client - Anthropic, OpenAI, or Gemini - and automatically optimizes for prompt caching. No API changes, no manual `cache_control` markers, no debugging why your cache hit rate is stuck at zero.
 
-To prove it works, I ran 6 experiments with real API calls. Here's what I found.
+To test it, I ran 6 experiments, five of them against the real Anthropic API. Here's what I found.
 
 ---
 
@@ -40,13 +49,16 @@ I set up a 10-turn conversation with 5 tools (~1,500 tokens of tool definitions)
 - **ARM A (Raw SDK)**: Shuffled tools sent directly to `client.messages.create()`.
 - **ARM B (CacheGuardian)**: Same shuffled tools, but CacheGuardian auto-sorts them and injects `cache_control`.
 
-![Experiment 1: Tool Ordering](/blog/cacheguardian/exp1_tool_ordering_sonnet.png)
+<Chart
+  src={exp1Chart}
+  alt="Experiment 1 results. Left: input tokens per turn; the raw SDK's are uncached on every turn, while CacheGuardian writes the cache on turn 8 and reads most tokens from it on turns 9 and 10. Right: cumulative cost; the lines match through turn 7, then CacheGuardian finishes at about $0.080 against $0.093 for the raw SDK."
+/>
 
 | | Raw SDK | CacheGuardian |
 |---|---|---|
-| Total cost | $0.093 | $0.073 |
+| Total cost | $0.093 | $0.080 |
 | Peak cache hit rate | 0% | 94.0% |
-| Savings | - | **$0.020 (21.5%)** |
+| Savings | - | **$0.013 (14.0%)** |
 
 The raw SDK got **0% cache hits** across all 10 turns. CacheGuardian achieved **93-94% cache hits** once the conversation exceeded the minimum cacheable threshold.
 
@@ -60,6 +72,8 @@ client.messages.create(model="...", tools=tools, messages=msgs)
 client = cacheguardian.wrap(client)
 client.messages.create(model="...", tools=tools, messages=msgs)
 ```
+
+One caveat about what this measures: ARM A sends no `cache_control` markers, and Anthropic doesn't cache a request without them, so the raw SDK would have scored 0% even with its tools in a fixed order. The gap here is the whole fix, sorted tools plus injected markers, not tool ordering on its own. Ordering starts to matter once the markers are in place: tools come first in the cached prefix, so a reshuffle invalidates everything after them.
 
 ---
 
@@ -81,7 +95,10 @@ Every turn, the system prompt is different. Every turn, the entire cache is inva
 | Peak cache hit rate | 0% | 91.9% |
 | Savings | - | **$0.003 (4.1%)** |
 
-![Experiment 2: Timestamp Trap](/blog/cacheguardian/exp2_timestamp_trap_sonnet.png)
+<Chart
+  src={exp2Chart}
+  alt="Experiment 2 results. Left: cache hit rate; the raw SDK with a timestamp in its system prompt stays at 0% for all 8 turns, while CacheGuardian with a static template reaches 92% on turn 8. Right: per-turn cost; CacheGuardian costs a little more until it writes the cache on turn 7, then about $0.004 on turn 8 against $0.011 for the raw SDK."
+/>
 
 The savings appear modest because the experiment only ran 8 turns. The real cost of the Timestamp Trap is that it **poisons every other optimization**. Even sorted tools and stable messages can't save you if the system prompt changes every request.
 
@@ -103,7 +120,7 @@ reminder = template.render_dynamic(current_time=datetime.now().isoformat())
 
 **Can I predict cache behavior *without making any API call*?**
 
-CacheGuardian's `dry_run()` mode fingerprints request segments and checks them against stored state. It tells you whether a request *would* hit the cache, where the divergence point is, and what to fix - all in microseconds, at zero cost.
+CacheGuardian's `dry_run()` mode fingerprints request segments and checks them against stored state. It tells you whether a request *would* hit the cache, where the divergence point is, and what to fix - all in a few milliseconds, at zero cost.
 
 | Scenario | Result | Details | Latency |
 |---|---|---|---|
@@ -133,12 +150,15 @@ assert result.would_hit_cache, f"Cache broken at: {result.warnings}"
 
 This is the hero experiment. 20 turns of a developer working with a coding agent, tools shuffled every turn.
 
-![Experiment 4: Hero Chart](/blog/cacheguardian/exp4_hero_chart_sonnet.png)
+<Chart
+  src={exp4Chart}
+  alt="Experiment 4 results over 20 turns. Top: cumulative cost; the raw SDK reaches $0.236 and CacheGuardian $0.120, a 49% saving. Bottom left: cache hit rate; the raw SDK stays at 0% throughout, while CacheGuardian jumps to 93% on turn 9 and climbs to 96%. Bottom right: per-turn savings, slightly negative on turn 8 for the cache write, then growing from about $0.007 to $0.012 per turn."
+/>
 
 | | Raw SDK | CacheGuardian |
 |---|---|---|
 | Total cost (20 turns) | $0.236 | $0.120 |
-| Peak cache hit rate | 96.1% | 96.1% |
+| Peak cache hit rate | 0% | 96.1% |
 | Savings | - | **$0.116 (49.0%)** |
 
 The two cost curves diverge at turn 9 and keep widening. By turn 20, CacheGuardian saves nearly half the cost. The key insight: **prompt caching gets more valuable as conversations get longer.** A 20-turn conversation has ~10x more cacheable tokens than a 2-turn one. Without optimization, you're paying full price for all of them.
@@ -170,7 +190,10 @@ I ran the same benchmark suite on **Claude Opus 4.6** - Anthropic's most capable
 
 A developer sending 1,500 tokens to Opus pays **$5.00/MTok** input with zero caching. The same prompt on Sonnet (1,024-token minimum) would cache at **$0.30/MTok** - and with the lower output cost ($15/MTok vs $25/MTok), the total per-request savings come to **60%**.
 
-![Experiment 6: Model Recommendation](/blog/cacheguardian/exp6_model_recommendation_sonnet.png)
+<Chart
+  src={exp6Chart}
+  alt="Experiment 6. Left: cost per request for Opus 4.6 without caching against Sonnet 4.6 with caching, 60% lower at 1,500 tokens and 69% lower at 3,000. Right: the minimum prompt size for caching, 1,024 tokens for claude-sonnet-4, 2,048 for claude-3-5-haiku, and 4,096 for claude-haiku-4 and claude-opus-4, against a typical 1,500-token agent prefix."
+/>
 
 CacheGuardian now detects this automatically:
 
@@ -286,6 +309,8 @@ More features: `SystemPromptTemplate`, `strict_mode=True`, `privacy_mode=True`, 
 ## Methodology
 
 All cache optimization experiments used real Anthropic API calls with **Claude Sonnet 4.6**. Model recommendation experiments (Experiment 6) use CacheGuardian's local `recommend()` API with no API calls.
+
+In every experiment, the raw-SDK arm sends each request exactly as written, with no `cache_control` markers, so on Anthropic it can't hit the cache at all. The comparisons show CacheGuardian's fixes together against no caching, not the cost of each anti-pattern in isolation.
 
 The benchmark ran 6 experiments totaling ~82 real API calls plus dry-run and recommendation predictions at zero cost. Cold-start cache warming (turns 1-7 showing 0% cache hits) is expected behavior.
 
