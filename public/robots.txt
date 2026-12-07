@@ -1,5 +1,4 @@
 User-agent: *
 Allow: /
 
-# Sitemap
-Sitemap: https://kennyigbechi.com/sitemap.xml
+Sitemap: https://kennyigbechi.com/sitemap-index.xml

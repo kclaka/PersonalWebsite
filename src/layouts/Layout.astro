@@ -1,27 +1,77 @@
 ---
 import '../styles/global.css';
 
+interface SocialImage {
+	/** A path on this site or an absolute URL. */
+	src: string;
+	alt: string;
+	width?: number;
+	height?: number;
+}
+
 interface Props {
 	title: string;
 	description?: string;
-	image?: string;
-	type?: string;
-	canonicalURL?: string;
+	image?: SocialImage;
+	type?: 'website' | 'article';
 	publishedTime?: Date;
 	modifiedTime?: Date;
+	tags?: string[];
+	/** Keep the page out of search results (the 404 page). */
+	noindex?: boolean;
 }
+
+const DEFAULT_IMAGE: SocialImage = {
+	src: '/social-image.png',
+	alt: 'Kenny Igbechi: datastores, distributed systems, and the tools I build around them',
+	width: 1200,
+	height: 630,
+};
 
 const {
 	title,
-	description = "Kenny Igbechi - Senior software engineer building data platforms and distributed systems",
-	image = '/social-image.png',
+	description = 'Kenny Igbechi - Senior software engineer building data platforms and distributed systems',
+	image = DEFAULT_IMAGE,
 	type = 'website',
-	canonicalURL = Astro.url.href,
 	publishedTime,
 	modifiedTime,
+	tags = [],
+	noindex = false,
 } = Astro.props;
 
-const socialImageURL = new URL(image, Astro.url.origin).href;
+const origin = Astro.site?.origin ?? Astro.url.origin;
+const canonicalURL = new URL(Astro.url.pathname, origin).href;
+const imageURL = new URL(image.src, origin).href;
+const person = {
+	'@type': 'Person',
+	name: 'Kenny Igbechi',
+	url: `${origin}/`,
+};
+
+const jsonLd =
+	type === 'article'
+		? {
+				'@context': 'https://schema.org',
+				'@type': 'BlogPosting',
+				headline: title,
+				description,
+				image: imageURL,
+				url: canonicalURL,
+				mainEntityOfPage: canonicalURL,
+				datePublished: publishedTime?.toISOString(),
+				...(modifiedTime && { dateModified: modifiedTime.toISOString() }),
+				...(tags.length > 0 && { keywords: tags.join(', ') }),
+				author: person,
+			}
+		: {
+				'@context': 'https://schema.org',
+				...person,
+				sameAs: ['https://github.com/kclaka', 'https://x.com/kennyclaka'],
+				jobTitle: 'Senior Software Engineer',
+				description,
+				image: `${origin}/profile.jpg`,
+				email: 'hello@kennyigbechi.com',
+			};
 ---
 
 <!doctype html>
@@ -32,73 +82,50 @@ const socialImageURL = new URL(image, Astro.url.origin).href;
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 		<meta name="generator" content={Astro.generator} />
 
-		<!-- RSS -->
 		<link rel="alternate" type="application/rss+xml" title="Kenny Igbechi" href="/rss.xml" />
+		<link rel="sitemap" href="/sitemap-index.xml" />
 
 		<!-- Primary Meta Tags -->
 		<title>{title}</title>
-		<meta name="title" content={title} />
 		<meta name="description" content={description} />
-		<link rel="canonical" href={canonicalURL} />
+		{noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonicalURL} />}
+		<meta name="author" content="Kenny Igbechi" />
 
-		<!-- Open Graph / Facebook -->
+		<!-- Open Graph -->
 		<meta property="og:type" content={type} />
-		<meta property="og:url" content={Astro.url.href} />
+		<meta property="og:site_name" content="Kenny Igbechi" />
+		<meta property="og:url" content={canonicalURL} />
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
-		<meta property="og:image" content={socialImageURL} />
-
-		<!-- Twitter -->
-		<meta property="twitter:card" content="summary_large_image" />
-		<meta property="twitter:url" content={Astro.url.href} />
-		<meta property="twitter:title" content={title} />
-		<meta property="twitter:description" content={description} />
-		<meta property="twitter:image" content={socialImageURL} />
-
-		<!-- Additional SEO Tags -->
-		<meta name="author" content="Kenny Igbechi" />
-		<meta name="robots" content="index, follow" />
+		<meta property="og:image" content={imageURL} />
+		<meta property="og:image:alt" content={image.alt} />
+		{image.width && <meta property="og:image:width" content={String(image.width)} />}
+		{image.height && <meta property="og:image:height" content={String(image.height)} />}
 		{publishedTime && <meta property="article:published_time" content={publishedTime.toISOString()} />}
 		{modifiedTime && <meta property="article:modified_time" content={modifiedTime.toISOString()} />}
+		{tags.map((tag) => <meta property="article:tag" content={tag} />)}
 
-		<!-- JSON-LD for Rich Snippets -->
-		{type === 'article' ? (
-			<script type="application/ld+json" set:html={JSON.stringify({
-				"@context": "https://schema.org",
-				"@type": "BlogPosting",
-				"headline": title,
-				"description": description,
-				"image": socialImageURL,
-				"url": canonicalURL,
-				"datePublished": publishedTime?.toISOString(),
-				...(modifiedTime && { "dateModified": modifiedTime.toISOString() }),
-				"author": {
-					"@type": "Person",
-					"name": "Kenny Igbechi",
-					"url": Astro.url.origin
-				}
-			})} />
-		) : (
-			<script type="application/ld+json" set:html={JSON.stringify({
-				"@context": "https://schema.org",
-				"@type": "Person",
-				"name": "Kenny Igbechi",
-				"url": Astro.url.origin,
-				"sameAs": [
-					"https://github.com/kclaka",
-					"https://x.com/kennyclaka"
-				],
-				"jobTitle": "Senior Software Engineer",
-				"description": description,
-				"image": socialImageURL,
-				"email": "hello@kennyigbechi.com"
-			})} />
-		)}
+		<!-- X / Twitter -->
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:creator" content="@kennyclaka" />
+		<meta name="twitter:title" content={title} />
+		<meta name="twitter:description" content={description} />
+		<meta name="twitter:image" content={imageURL} />
+		<meta name="twitter:image:alt" content={image.alt} />
 
-		<!-- Theme Script -->
+		<script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+
+		<!-- Theme: runs before first paint so the page never flashes the wrong theme. -->
 		<script is:inline>
-			const theme = localStorage.getItem('theme') || 'dark';
-			document.documentElement.classList[theme === 'dark' ? 'add' : 'remove']('dark');
+			(function () {
+				var theme = 'dark';
+				try {
+					theme = localStorage.getItem('theme') || 'dark';
+				} catch (e) {
+					// Storage can be blocked (some privacy modes); fall back to dark.
+				}
+				document.documentElement.classList.toggle('dark', theme === 'dark');
+			})();
 		</script>
 	</head>
 	<body class="bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
@@ -107,20 +134,3 @@ const socialImageURL = new URL(image, Astro.url.origin).href;
 		</div>
 	</body>
 </html>
-
-<style is:global>
-	html {
-		font-family: system-ui, -apple-system, sans-serif;
-		scroll-behavior: smooth;
-	}
-
-	body {
-		margin: 0;
-		width: 100%;
-		min-height: 100vh;
-	}
-
-	code {
-		font-family: ui-monospace, Menlo, Consolas, monospace;
-	}
-</style>
