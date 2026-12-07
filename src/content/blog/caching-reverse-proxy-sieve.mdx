@@ -1,19 +1,22 @@
 ---
-title: 'I Built a Caching Reverse Proxy That Beats Redis''s Eviction Strategy'
-description: 'How I built Colander, a production-grade HTTP caching reverse proxy in Rust that replaces LRU with the SIEVE eviction algorithm for lock-free cache hits and near-linear multi-thread scaling.'
+title: 'I Built a Caching Reverse Proxy Around SIEVE Instead of LRU'
+description: 'How I built Colander, a production-grade HTTP caching reverse proxy in Rust that replaces LRU with the SIEVE eviction algorithm, and what I learned about arenas, sharding, and hot-reload along the way.'
 pubDate: 2026-02-17
+updatedDate: 2026-12-07
 tags: ['rust', 'caching', 'systems', 'performance']
 ---
 
+*Updated December 7, 2026: I corrected a few claims. Colander's cache hits aren't lock-free: every lookup takes its shard's write lock, and lock-free hits are a property of SIEVE in the paper, not of this implementation. The title no longer says Colander beats Redis, the intro no longer implies Redis uses a linked-list LRU, and the hashing snippet now matches the current code, which uses a random seed. Colander has changed since February, so its [README](https://github.com/kclaka/colander#readme) describes what it does today.*
+
 Every production system I've worked on has had the same bottleneck hiding in plain sight: the cache's eviction policy.
 
-LRU (Least Recently Used) is the default everywhere. Redis uses it. Memcached uses it. CDNs use it. It's the answer on every systems design interview whiteboard. And it has a fundamental scaling problem that most engineers never think about.
+LRU (Least Recently Used) is the default everywhere. Memcached and most CDNs use variants of it, Redis approximates it, and it's the answer on every systems design interview whiteboard. The textbook version, a hash map plus a doubly linked list, has a fundamental scaling problem that most engineers never think about.
 
-**Every single cache hit requires a write lock.**
+**Every single cache hit is a write.**
 
-When you look up a key in an LRU cache, the item gets moved to the front of a linked list. That's a pointer mutation, which means you need exclusive access. Under high concurrency, every thread hitting the cache is fighting for the same lock. Your cache, the thing you built to make your system *fast*, becomes the contention point.
+When you look up a key in a linked-list LRU, the item gets moved to the front of the list. That's a pointer mutation, which means you need exclusive access. Under high concurrency, every thread hitting the cache is fighting for the same lock. Your cache, the thing you built to make your system *fast*, becomes the contention point. (Redis avoids this a different way: it runs commands on a single thread, and it approximates LRU by sampling a few keys at eviction time, so there's no list to reorder.)
 
-I built [Colander](https://github.com/kclaka/colander) to fix this. It's a production-grade HTTP caching reverse proxy in Rust that replaces LRU with the SIEVE eviction algorithm, published at [NSDI '24](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo). The result: lock-free cache hits, near-linear multi-thread scaling, and lower miss ratios than nine state-of-the-art algorithms on real-world traces.
+I built [Colander](https://github.com/kclaka/colander) to try the alternative. It's a production-grade HTTP caching reverse proxy in Rust that replaces LRU with the SIEVE eviction algorithm, published at [NSDI '24](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo). In the paper, SIEVE needs no locking on a cache hit, reaches twice the throughput of an optimized LRU at 16 threads, and has the lowest miss ratio of ten algorithms on more than 45% of 1,559 real-world traces, three times as often as the runner-up.
 
 This post covers why SIEVE works, the architecture decisions behind Colander, and what I learned writing production infrastructure in Rust.
 
@@ -47,7 +50,7 @@ The irony: the more popular your cache (more hits), the worse LRU performs (more
 
 SIEVE is deceptively simple. The entire algorithm is about 50 lines of code. Here's the core idea:
 
-**On a cache hit:** flip a single boolean. That's it. No list mutation. No write lock needed.
+**On a cache hit:** flip a single boolean. That's it. No list mutation, so in the paper's design a hit needs no lock at all.
 
 ```rust
 // SIEVE: just flip the visited bit. No list mutation!
@@ -57,8 +60,8 @@ node.mark_visited();  // AtomicBool::store(true, Relaxed)
 **On eviction:** a "hand" pointer walks from the tail of the list toward the head, looking for items to evict. If it hits a visited item, it clears the bit and moves on (the item stays). If it finds an unvisited item, it evicts it.
 
 <figure>
-  <img src="https://cachemon.github.io/SIEVE-website/assets/images/illustrations/sieve_diagram.gif" alt="SIEVE eviction algorithm diagram showing the hand pointer scanning through cache entries" />
-  <figcaption style="text-align: center; font-size: 0.85rem; color: #71717a; margin-top: 0.5rem;">Source: <a href="https://cachemon.github.io/SIEVE-website/" target="_blank" rel="noopener noreferrer">SIEVE official website</a></figcaption>
+  <img src="https://cachemon.github.io/SIEVE-website/assets/images/illustrations/sieve_diagram.gif" alt="SIEVE eviction algorithm diagram showing the hand pointer scanning through cache entries" width="1080" height="608" loading="lazy" decoding="async" />
+  <figcaption class="text-center">Source: <a href="https://cachemon.github.io/SIEVE-website/" target="_blank" rel="noopener noreferrer">SIEVE official website</a></figcaption>
 </figure>
 
 New items always insert at the head. Retained items stay in their original position. This creates a natural separation: new objects cluster near the head, and popular objects that survived eviction scans stay deeper in the list. The paper calls this "lazy promotion" and "quick demotion."
@@ -101,23 +104,23 @@ The result: zero `unsafe` blocks in the entire cache library, with the same O(1)
 
 ### 64-Shard Concurrency
 
-Even with SIEVE's lock-free hits, cache misses and insertions still need exclusive access. To minimize contention, Colander distributes keys across 64 independent shards:
+In Colander, every cache operation takes an exclusive lock, hits included, because a lookup also updates the hit and miss counters and removes expired entries. To keep that lock from becoming the bottleneck, Colander distributes keys across up to 64 independent shards:
 
 ```rust
 const NUM_SHARDS: usize = 64;
-const SHARD_MASK: u64 = (NUM_SHARDS as u64) - 1;
 
-fn shard_index(key: &str) -> usize {
-    let hash = ahash::RandomState::with_seeds(1, 2, 3, 4).hash_one(key);
-    (hash & SHARD_MASK) as usize
+fn shard_index(&self, key: &str) -> usize {
+    static HASHER: OnceLock<ahash::RandomState> = OnceLock::new();
+    let hash = HASHER.get_or_init(ahash::RandomState::new).hash_one(key);
+    (hash % self.shards.len() as u64) as usize
 }
 ```
 
-Each shard has its own `parking_lot::RwLock`, its own arena, and its own eviction state. On a cache hit, only 1 of 64 shards is touched, and for SIEVE, even that touch is just a read lock (the visited bit is an `AtomicBool`).
+Each shard has its own `parking_lot::RwLock`, its own arena, and its own eviction state. A cache hit locks only 1 of 64 shards, so threads working on different keys rarely wait on each other. The lock is exclusive even for SIEVE: the visited bit is an `AtomicBool` that could be set under a shared lock, but the counters and lazy expiration in the same lookup need exclusive access as written.
 
-I chose [`ahash`](https://crates.io/crates/ahash) over the standard library's hasher for two reasons: it's significantly faster for short keys (which most cache keys are), and its randomized seeds provide DoS resistance so you can't craft keys that all hash to the same shard.
+I chose [`ahash`](https://crates.io/crates/ahash) over the standard library's hasher for two reasons: it's significantly faster for short keys (which most cache keys are), and a random seed, picked once per process, provides DoS resistance: clients can't predict which shard a key lands on, so they can't craft keys that all hash to the same shard. (The first version of this code used fixed seeds, which gave that protection up.)
 
-The power-of-two shard count enables a bitmask modulo (`hash & 0x3F`) instead of the expensive `%` operator. Small optimization, but it's on the hot path.
+Small caches get fewer shards, never more than they have slots, so the index is a plain `%` over the actual shard count rather than a fixed bitmask.
 
 ### ArcSwap for Lock-Free Config Hot-Reload
 
@@ -187,7 +190,7 @@ Beyond the core cache and protocols, I put a lot of effort into making Colander 
 
 **Lock granularity matters more than lock speed.** Switching from `std::sync::RwLock` to `parking_lot::RwLock` gave a marginal improvement. Switching from 1 lock to 64 shards gave an order-of-magnitude improvement. Reduce contention by reducing the critical section, not by making the lock faster.
 
-**The simplest algorithm can be the best one.** SIEVE is simpler than LRU. No move-to-front, no frequency counters, no ghost queues, no tuning parameters. Just a visited bit and a scanning hand. And it beats algorithms with 10x the complexity (ARC, LIRS, S3-FIFO) on real-world web traces. Complexity is not a proxy for quality.
+**The simplest algorithm can be the best one.** SIEVE is simpler than LRU. No move-to-front, no frequency counters, no ghost queues, no tuning parameters. Just a visited bit and a scanning hand. And across the paper's 1,559 traces, it had the lowest miss ratio more often than any of the nine state-of-the-art algorithms it was compared against, most of them far more complex. Complexity is not a proxy for quality.
 
 ---
 

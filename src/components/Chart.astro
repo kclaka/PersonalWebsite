@@ -1,0 +1,25 @@
+---
+// A chart image in a post. Astro resizes it and serves WebP at the column
+// width; the link opens the original, since chart labels are small at 624px.
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+
+interface Props {
+	src: ImageMetadata;
+	/** Describe what the chart shows, not just its title. */
+	alt: string;
+}
+
+const { src, alt } = Astro.props;
+---
+
+<a href={src.src} class="block cursor-zoom-in" title="Open the full-size chart">
+	<Image
+		src={src}
+		alt={alt}
+		layout="constrained"
+		widths={[640, 1280, 1920]}
+		sizes="(min-width: 672px) 624px, calc(100vw - 32px)"
+		class="w-full h-auto rounded-lg dark:brightness-90"
+	/>
+</a>
