@@ -1,0 +1,39 @@
+---
+// Foreign keys decide the insertion order: parents before the rows that
+// reference them.
+import RoughFigure from './RoughFigure.astro';
+import { Sketch } from '../../lib/rough';
+
+const H = 56;
+const tables = [
+	{ name: 'users', x: 30, y: 30, w: 150, order: 1 },
+	{ name: 'orders', x: 245, y: 30, w: 150, order: 3 },
+	{ name: 'products', x: 30, y: 164, w: 150, order: 2 },
+	{ name: 'order_items', x: 436, y: 97, w: 184, order: 4 },
+];
+
+const s = new Sketch(29);
+for (const t of tables) s.rect(t.x, t.y, t.w, H, { fill: true });
+s.arrow(245, 58, 186, 58);
+s.arrow(436, 114, 398, 82);
+s.arrow(436, 140, 186, 188);
+---
+
+<RoughFigure
+	viewBox="0 0 640 240"
+	strokes={s.strokes}
+	label="orders references users, and order_items references orders and products. SeedKit inserts users, then products, then orders, then order_items."
+	caption="Arrows point from a table to the table it references. Parents go first, in the numbered order."
+>
+	{
+		tables.map((t) => (
+			<>
+				<text x={t.x + 16} y={t.y + 35} font-size="16" class="mono">{t.name}</text>
+				<text x={t.x + t.w - 24} y={t.y + 35} font-size="17" font-weight="700" class="accent">{t.order}</text>
+			</>
+		))
+	}
+	<text x="190" y="48" font-size="12" class="mono muted">user_id</text>
+	<text x="342" y="114" font-size="12" class="mono muted">order_id</text>
+	<text x="300" y="196" font-size="12" class="mono muted">product_id</text>
+</RoughFigure>

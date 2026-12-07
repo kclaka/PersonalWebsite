@@ -1,0 +1,49 @@
+---
+// Each table, row, and column has its own random stream. The "after" grid
+// redraws the existing cells with the same seeds, so they come out
+// identical; only the new column is new.
+import RoughFigure from './RoughFigure.astro';
+import { Sketch } from '../../lib/rough';
+
+const CW = 54;
+const CH = 34;
+const ROWS = 4;
+const TOP = 62;
+const columns = ['email', 'name', 'city'];
+
+const s = new Sketch(83);
+const cell = (x: number, r: number, c: number, accent = false) =>
+	s.rect(x + c * CW, TOP + r * CH, CW, CH, {
+		fill: true,
+		tone: accent ? 'accent' : 'line',
+		seed: accent ? 2000 + r : 1000 + r * 10 + c,
+		hachureAngle: ((r * 7 + c * 13) % 6) * 30 - 75,
+	});
+
+for (let r = 0; r < ROWS; r++) {
+	for (let c = 0; c < columns.length; c++) {
+		cell(20, r, c);
+		cell(372, r, c);
+	}
+	cell(372, r, 3, true);
+}
+s.arrow(200, 130, 358, 130);
+---
+
+<RoughFigure
+	viewBox="0 0 640 230"
+	strokes={s.strokes}
+	label="A table with email, name, and city columns before and after adding a phone column. The existing cells are unchanged; only the phone cells are new."
+	caption="Every table, row, and column draws from its own stream, derived from the seed. Adding phone leaves the other values exactly as they were."
+>
+	<text x="20" y="26" font-size="14" class="muted">before</text>
+	<text x="372" y="26" font-size="14" class="muted">after</text>
+	{columns.map((name, c) => (
+		<>
+			<text x={20 + c * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono">{name}</text>
+			<text x={372 + c * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono">{name}</text>
+		</>
+	))}
+	<text x={372 + 3 * CW + CW / 2} y="52" font-size="12" text-anchor="middle" class="mono accent">phone</text>
+	<text x="279" y="118" font-size="14" text-anchor="middle" class="muted">add a column</text>
+</RoughFigure>

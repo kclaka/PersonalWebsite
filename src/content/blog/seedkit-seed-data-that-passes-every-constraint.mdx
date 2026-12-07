@@ -1,0 +1,86 @@
+---
+title: 'Fake Data Is Easy. Fake Data Your Database Accepts Is Not.'
+description: 'Seed scripts break the moment they meet a foreign key, a unique index, or a CHECK constraint. So I built SeedKit, a Rust CLI that reads your schema and writes rows that load on the first try.'
+pubDate: 2026-12-07
+tags: ['rust', 'databases', 'testing', 'cli']
+---
+
+import Pipeline from '../../components/seedkit/Pipeline.astro';
+import InsertOrder from '../../components/seedkit/InsertOrder.astro';
+import CycleBreak from '../../components/seedkit/CycleBreak.astro';
+import FieldStreams from '../../components/seedkit/FieldStreams.astro';
+
+Every project needs seed data, and every seed script starts the same way: twenty lines of Faker, a loop, a few `INSERT`s. It works for 50 rows. Then you ask for 10,000:
+
+```text
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+```
+
+So you patch the emails. Then `orders` fails because it ran before `users`. Then a `CHECK (quantity > 0)` rejects a zero. Six months later the script is a hand-written second copy of your schema, and nobody trusts it.
+
+What bugged me is that **the database already knows every one of those rules.** The foreign keys, the unique indexes, the `CHECK` constraints, the enum labels: they're all in the schema. A seed tool shouldn't make you write them down twice.
+
+So I built [SeedKit](https://seedkit.org). Point it at a database and it writes rows that load on the first try:
+
+```bash
+seedkit generate --db postgres://localhost/store --rows 1000 --output seed.sql
+```
+
+It does this the same way every time:
+
+<Pipeline />
+
+Reading the schema and writing SQL are the easy parts. The interesting problems are getting the tables in the right order, and making every value pass.
+
+---
+
+## Parents First
+
+Foreign keys form a graph. Insert `orders` before `users` and the very first row fails, because user 1 doesn't exist yet. So SeedKit sorts the tables so every parent comes before the rows that point at it:
+
+<InsertOrder />
+
+That works until you meet a real schema, because real schemas loop. An employee belongs to a department, and every department has a head, who is an employee. No order works: whichever table goes first points at a row that doesn't exist yet.
+
+SeedKit finds these loops with Tarjan's algorithm and breaks each one at a column that's allowed to be `NULL`. That row goes in without the reference, and an `UPDATE` fills it in once the other side exists:
+
+<CycleBreak />
+
+If every link in a loop is `NOT NULL` and can't be deferred, nothing can break it, and SeedKit tells you which tables before it writes a thing.
+
+---
+
+## Values That Pass
+
+Order handles the keys. Everything else in a row still has to get past the constraints, and ideally look like something a person would type.
+
+SeedKit reads column names to decide what goes in them, so `email` gets an email and `zip` gets a postal code. It knows `name` means a person in `users` and a product in `products`. It remembers every value it has used in a unique column, picks from `CHECK` lists and stays inside their ranges, and keeps related columns honest: a city sits in its own state, and nothing is updated before it was created.
+
+---
+
+## Same Seed, Same Rows
+
+The best seed data is boring: identical every time, so tests can depend on "the first user" and a teammate sees the same rows you do. Each run writes a `seedkit.lock` with the seed and settings, and `--from-lock` replays it exactly.
+
+The tricky part was keeping it stable while the schema changes. If every value came out of one random sequence, adding a column would shift everything after it. So every column of every row gets its own stream, derived from the seed:
+
+<FieldStreams />
+
+Add `phone`, and only the phone numbers are new. Every fixture your tests rely on stays put.
+
+---
+
+## Try It
+
+SeedKit is a single Rust binary, published to PyPI, npm, and crates.io, so you can install it with whatever your project already uses:
+
+```bash
+pip install seedkit
+seedkit preview --db postgres://localhost/myapp
+```
+
+`preview` shows a few generated rows per table without touching anything. The [docs](https://seedkit.org) cover the rest: per-column rules, locales, generating from a `.sql` file in CI, and catching schema drift.
+
+---
+
+*SeedKit is open source and MIT licensed. The code is [on GitHub](https://github.com/kclaka/seedkit), and if it saves you time, [sponsoring it](https://github.com/sponsors/kclaka) helps keep it going.*
